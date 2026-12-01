@@ -112,6 +112,12 @@ h1,h2,h3,p{margin:0}
 .tile.me{background:var(--ball);color:var(--ball-ink)}
 .pair .tile:first-child{flex-direction:row-reverse;text-align:right}
 .pair .tile:first-child b{text-align:right}
+.pair.solo{grid-template-columns:minmax(0,1fr)}
+.pair.solo .tile,.pair.solo .tile:first-child{flex-direction:row;justify-content:center;gap:6px}
+.tile small{font-size:14px;font-weight:900;opacity:.85}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface);border-radius:8px;padding:4px}
+.seg button{min-height:52px;border-radius:6px;font-size:16px;font-weight:900;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--court);color:var(--on-court)}
 .op{display:grid;grid-template-columns:1.25fr 3fr;gap:8px;position:sticky;bottom:calc(61px + env(safe-area-inset-bottom,0px));z-index:5;background:var(--bg);padding-block:8px}
 .op button{min-height:60px;border-radius:8px;font-size:15px;font-weight:900;background:var(--tint);white-space:nowrap;padding:0 4px}
 .op .fwd{background:var(--go);color:var(--on-go);font-size:20px}
@@ -132,7 +138,8 @@ tr.past td{color:var(--muted);font-weight:600}
 tr.cur td,tr.cur td:first-child{background:var(--tint)}
 td i{font-style:normal;color:var(--muted);font-size:15px;padding:0 3px}
 td .n{border-radius:2px}
-.cells{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;font-size:19px}
+.cells{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 10px;font-size:19px}
+.cells.wide{display:flex;flex-wrap:wrap;gap:4px 16px}
 .cells small{font:700 14px var(--body);color:var(--muted);margin-right:3px}
 td .n.mine{background:var(--ball);color:var(--ball-ink);box-shadow:0 0 0 2px var(--ball)}
 
@@ -186,10 +193,14 @@ nav button[aria-selected="true"]{color:var(--ink);border-top-color:var(--court);
 <section id="home" hidden>
   <div class="wrap">
     <h1>ダブルス試合表</h1>
+    <div class="seg" role="group" aria-label="ペアの組み方">
+      <button id="modeSingle" type="button" aria-pressed="true">ペアを毎回変える</button>
+      <button id="modePair" type="button" aria-pressed="false">ペアが決まっている</button>
+    </div>
     <div class="setting"><span>コート数</span><div class="stepper">
       <button id="cMinus" type="button" aria-label="コートを減らす">−</button><output id="cVal">2</output><button id="cPlus" type="button" aria-label="コートを増やす">＋</button></div></div>
-    <div class="setting"><span>人数</span><div class="stepper">
-      <button id="nMinus" type="button" aria-label="人数を減らす">−</button><output id="nVal">9</output><button id="nPlus" type="button" aria-label="人数を増やす">＋</button></div></div>
+    <div class="setting"><span id="nLabel">人数</span><div class="stepper">
+      <button id="nMinus" type="button" aria-label="減らす">−</button><output id="nVal">20</output><button id="nPlus" type="button" aria-label="人数を増やす">＋</button></div></div>
     <div class="preview" id="preview" aria-hidden="true"></div>
     <p class="note" id="hint"></p>
     <button class="big" id="createBtn" type="button">組み合わせを作る</button>
@@ -244,15 +255,15 @@ nav button[aria-selected="true"]{color:var(--ink);border-top-color:var(--court);
     <p class="note" id="tableNote"></p>
     <div class="setting">
       <label for="courtSel">コート数</label>
-      <select class="courtsel" id="courtSel"><option value="1">1コート</option><option value="2">2コート</option><option value="3">3コート</option><option value="4">4コート</option><option value="5">5コート</option><option value="6">6コート</option></select>
+      <select class="courtsel" id="courtSel"><option value="1">1コート</option><option value="2">2コート</option><option value="3">3コート</option><option value="4">4コート</option><option value="5">5コート</option><option value="6">6コート</option><option value="7">7コート</option><option value="8">8コート</option><option value="9">9コート</option><option value="10">10コート</option></select>
     </div>
     <div class="panel" id="leavePanel" data-edit>
-      <details id="leaveBox"><summary>抜ける人を選ぶ<span id="leftCount"></span></summary><div>
+      <details id="leaveBox"><summary><span id="leaveTitle">抜ける人を選ぶ</span><span id="leftCount"></span></summary><div>
         <p class="note">抜ける番号をすべて押してから、下のボタンで確定します。次の試合から外れます。</p>
         <div class="numgrid" id="leaveGrid"></div>
         <button id="leaveBtn" type="button" disabled>番号を選んでください</button>
         <div id="backBox" hidden style="display:grid;gap:8px">
-          <p class="label">抜けた人（押すと次の試合から戻ります）</p>
+          <p class="label" id="backTitle">抜けた人（押すと次の試合から戻ります）</p>
           <div class="numgrid" id="backGrid"></div>
         </div>
       </div></details>
@@ -324,61 +335,83 @@ const randId=n=>{const a='abcdefghjkmnpqrstuvwxyz23456789',b=crypto.getRandomVal
 /* ---------- 組み合わせ ---------- */
 const pk=(a,b)=>a<b?a+'|'+b:b+'|'+a;
 const bump=(m,a,b)=>{const k=pk(a,b);m.set(k,(m.get(k)||0)+1)};
+const isPair=st=>st&&st.mode==='pair';
+const unitOf=st=>isPair(st)?2:4;
 function tally(rounds){
   const t={played:{},last:{},partner:new Map,opp:new Map,rp:new Map,ro:new Map};
   rounds.forEach((r,i)=>{
     const recent=i>=rounds.length-2;
-    r.courts.forEach(([[a,b],[x,y]])=>{
-      [a,b,x,y].forEach(p=>{t.played[p]=(t.played[p]||0)+1;t.last[p]=i});
-      [[a,b],[x,y]].forEach(([p,q])=>{bump(t.partner,p,q);if(recent)bump(t.rp,p,q)});
-      [[a,x],[a,y],[b,x],[b,y]].forEach(([p,q])=>{bump(t.opp,p,q);if(recent)bump(t.ro,p,q)});
+    r.courts.forEach(([A,B])=>{
+      [...A,...B].forEach(p=>{t.played[p]=(t.played[p]||0)+1;t.last[p]=i});
+      [A,B].forEach(side=>{if(side.length===2){bump(t.partner,side[0],side[1]);if(recent)bump(t.rp,side[0],side[1])}});
+      A.forEach(p=>B.forEach(q=>{bump(t.opp,p,q);if(recent)bump(t.ro,p,q)}));
     });
   });
   return t;
 }
-function courtCost(s,i,t){
+function courtCost(s,i,t,k){
+  if(k===2){const key=pk(s[i],s[i+1]),n=t.opp.get(key)||0;return n*n*10+(t.ro.get(key)||0)*30}
   const a=s[i],b=s[i+1],x=s[i+2],y=s[i+3];let c=0;
-  for(const [p,q] of [[a,b],[x,y]]){const k=pk(p,q),n=t.partner.get(k)||0;c+=n*n*10+(t.rp.get(k)||0)*30}
-  for(const [p,q] of [[a,x],[a,y],[b,x],[b,y]]){const k=pk(p,q),n=t.opp.get(k)||0;c+=n*n*2+(t.ro.get(k)||0)*3}
+  for(const [p,q] of [[a,b],[x,y]]){const key=pk(p,q),n=t.partner.get(key)||0;c+=n*n*10+(t.rp.get(key)||0)*30}
+  for(const [p,q] of [[a,x],[a,y],[b,x],[b,y]]){const key=pk(p,q),n=t.opp.get(key)||0;c+=n*n*2+(t.ro.get(key)||0)*3}
   return c;
 }
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-function arrange(ids,t){
-  const count=ids.length/4;let best=null,bestC=Infinity;
+const toCourt=(s,i,k)=>k===2?[[s[i]],[s[i+1]]]:[[s[i],s[i+1]],[s[i+2],s[i+3]]];
+// benchは、同じ条件（試合数・最後に出た試合）で入れ替えても公平さが変わらない控え
+function arrange(ids,t,k,bench=[],swappable=new Set()){
+  let best=null,bestC=Infinity;
   for(let r=0;r<14;r++){
-    const s=shuffle(ids.slice());
-    for(let n=0;n<500&&count>0;n++){
-      const i=Math.floor(Math.random()*s.length),j=Math.floor(Math.random()*s.length);
-      if(i===j)continue;
-      const ci=i-i%4,cj=j-j%4;
-      const before=courtCost(s,ci,t)+(ci===cj?0:courtCost(s,cj,t));
+    const s=shuffle(ids.slice()),b=bench.slice();
+    for(let n=0;n<600;n++){
+      const i=Math.floor(Math.random()*s.length),ci=i-i%k;
+      if(b.length&&swappable.has(s[i])&&Math.random()<.35){
+        const j=Math.floor(Math.random()*b.length),before=courtCost(s,ci,t,k);
+        [s[i],b[j]]=[b[j],s[i]];
+        if(courtCost(s,ci,t,k)>before)[s[i],b[j]]=[b[j],s[i]];
+        continue;
+      }
+      if(s.length<=k)continue;
+      const j=Math.floor(Math.random()*s.length),cj=j-j%k;
+      if(i===j||(k===2&&ci===cj))continue;
+      const before=courtCost(s,ci,t,k)+(ci===cj?0:courtCost(s,cj,t,k));
       [s[i],s[j]]=[s[j],s[i]];
-      const after=courtCost(s,ci,t)+(ci===cj?0:courtCost(s,cj,t));
+      const after=courtCost(s,ci,t,k)+(ci===cj?0:courtCost(s,cj,t,k));
       if(after>before)[s[i],s[j]]=[s[j],s[i]];
     }
-    let c=0;for(let i=0;i<s.length;i+=4)c+=courtCost(s,i,t);
+    let c=0;for(let i=0;i<s.length;i+=k)c+=courtCost(s,i,t,k);
     if(c<bestC){bestC=c;best=s.slice()}
   }
-  const courts=[];for(let i=0;i<best.length;i+=4)courts.push([[best[i],best[i+1]],[best[i+2],best[i+3]]]);
-  return courts;
+  const courts=[];for(let i=0;i<best.length;i+=k)courts.push(toCourt(best,i,k));
+  return{courts,used:new Set(best),cost:bestC};
 }
 function buildRound(st,prior){
-  const active=st.players.filter(p=>p.active);
-  const need=Math.min(st.courtNos.length,Math.floor(active.length/4))*4;
-  const nos=st.courtNos.slice(0,need/4);
-  if(need<4)return{courts:[],nos:[],rest:active.map(p=>p.id)};
+  const k=unitOf(st),active=st.players.filter(p=>p.active);
+  const need=Math.min(st.courtNos.length,Math.floor(active.length/k))*k;
+  const nos=st.courtNos.slice(0,need/k);
+  if(need<k)return{courts:[],nos:[],rest:active.map(p=>p.id)};
   const t=tally(prior);
   const eff=p=>(p.base||0)+(t.played[p.id]||0);
-  // まだ1試合もしていない人を番号順に入れ、足りない枠と以降の試合はランダムに組む
+  // まだ1試合もしていない人（ペア）を番号順に入れ、足りない枠と以降の試合はランダムに組む
   const seq=active.filter(p=>eff(p)===0).sort((a,b)=>a.no-b.no).slice(0,need).map(p=>p.id),inSeq=new Set(seq);
   const order=shuffle(active.filter(p=>!inSeq.has(p.id))).sort((a,b)=>eff(a)-eff(b)||(t.last[a.id]??-1)-(t.last[b.id]??-1));
   let used=0;
-  while(seq.length%4)seq.push(order[used++].id);
+  while(seq.length%k)seq.push(order[used++].id);
   const courts=[];
-  for(let i=0;i<seq.length;i+=4)courts.push([[seq[i],seq[i+1]],[seq[i+2],seq[i+3]]]);
-  const on=order.slice(used,used+need-seq.length).map(p=>p.id);
-  if(on.length)courts.push(...arrange(on,t));
-  return{courts,nos,rest:order.slice(used+on.length).map(p=>p.id)};
+  for(let i=0;i<seq.length;i+=k)courts.push(toCourt(seq,i,k));
+  const slots=need-seq.length,onP=order.slice(used,used+slots);
+  if(!onP.length)return{courts,nos,rest:order.slice(used).map(p=>p.id)};
+  const key=p=>eff(p)+'|'+(t.last[p.id]??-1),edge=key(onP[onP.length-1]);
+  const bench=order.slice(used+slots).filter(p=>key(p)===edge).map(p=>p.id);
+  let res=arrange(onP.map(p=>p.id),t,k,bench,new Set(onP.filter(p=>key(p)===edge).map(p=>p.id)));
+  if(res.cost>=10){
+    // 同じ相手との再戦になるときだけ、試合数が同じ人（ペア）まで入れ替え候補を広げる
+    const e=eff(onP[onP.length-1]);
+    const wide=arrange(onP.map(p=>p.id),t,k,order.slice(used+slots).filter(p=>eff(p)===e).map(p=>p.id),new Set(onP.filter(p=>eff(p)===e).map(p=>p.id)));
+    if(wide.cost<res.cost)res=wide;
+  }
+  courts.push(...res.courts);
+  return{courts,nos,rest:order.slice(used).filter(p=>!res.used.has(p.id)).map(p=>p.id)};
 }
 function avgGames(st){
   const t=tally(st.rounds.slice(0,st.cur+1));
@@ -393,9 +426,9 @@ function regen(st,from=st.cur+1){
   while(st.rounds.length<st.cur+1+LOOK)st.rounds.push(buildRound(st,st.rounds));
 }
 function absorb(st){if(st.players.some(p=>p.base==null))regen(st)}
-function newState(courts,n){
+function newState(courts,n,mode){
   const players=Array.from({length:n},(_,i)=>({id:'p'+(i+1),no:i+1,active:true,base:0}));
-  const st={v:1,courtNos:Array.from({length:courts},(_,i)=>i+1),players,rounds:[],cur:0,timer:{dur:600,elapsed:0,startAt:null},buzz:0};
+  const st={v:1,mode:mode==='pair'?'pair':'single',courtNos:Array.from({length:courts},(_,i)=>i+1),players,rounds:[],cur:0,timer:{dur:600,elapsed:0,startAt:null},buzz:0};
   regen(st,0);return st;
 }
 function merged(raw,joins){
@@ -576,7 +609,12 @@ function renderGoal(){
 
 /* ---------- 描画 ---------- */
 const P=id=>S.state.players.find(p=>p.id===id)||{id,no:'?',name:'',active:true};
-function tile(id){const p=P(id);return `<button class="tile${id===S.me?' me':''}" type="button" data-p="${esc(id)}" aria-label="${esc(p.no)}番"><b>${esc(p.no)}</b></button>`}
+const PM=()=>isPair(S.state);
+const lbl=no=>PM()?`ペア${no}`:`${no}番`;
+const cnt=n=>PM()?`${n}ペア`:`${n}人`;
+const lblList=nos=>PM()?`ペア${nos.join('・')}`:`${nos.join('・')}番`;
+function tile(id){const p=P(id);return `<button class="tile${id===S.me?' me':''}" type="button" data-p="${esc(id)}" aria-label="${esc(lbl(p.no))}">${PM()?'<small>ペア</small>':''}<b>${esc(p.no)}</b></button>`}
+const side=(ids,cls)=>ids.length===1?`<div class="pair ${cls} solo">${tile(ids[0])}</div>`:`<div class="pair ${cls}">${tile(ids[0])}<i>＆</i>${tile(ids[1])}</div>`;
 function onState(){
   const st=S.state;if(!st)return;
   if(S.lastBuzz==null)S.lastBuzz=st.buzz;
@@ -589,13 +627,13 @@ function render(){
   renderGoal();
   $('#soundBtn').textContent=S.sound?'音：オン':'音：オフ';
   $('#soundBtn').setAttribute('aria-pressed',S.sound);
-  $('#courts').innerHTML=round.courts.length?round.courts.map((c,i)=>`<article class="court"><h3>コート${round.nos[i]}</h3><div class="field"><div class="pair a">${tile(c[0][0])}<i>＆</i>${tile(c[0][1])}</div><div class="net"><span>対</span></div><div class="pair b">${tile(c[1][0])}<i>＆</i>${tile(c[1][1])}</div></div></article>`).join(''):'<p class="note">試合には4人以上が必要です。試合表タブで人数を追加してください。</p>';
+  $('#courts').innerHTML=round.courts.length?round.courts.map((c,i)=>`<article class="court"><h3>コート${round.nos[i]}</h3><div class="field">${side(c[0],'a')}<div class="net"><span>対</span></div>${side(c[1],'b')}</div></article>`).join(''):`<p class="note">試合には${PM()?'2ペア':'4人'}以上が必要です。試合表タブで${PM()?'ペア':'人数'}を追加してください。</p>`;
   $('#prevBtn').disabled=st.cur===0;
   const me=S.me&&st.players.some(p=>p.id===S.me)?P(S.me):null;
   const bar=$('#meBar');
   if(me){
     const where=r=>{const i=(r?.courts||[]).findIndex(c=>c.flat().includes(me.id));return i>=0?`コート${r.nos[i]}`:'休み'};
-    bar.hidden=false;bar.textContent=`${me.no}番　今：${where(round)}　次：${nx?where(nx):'−'}`;
+    bar.hidden=false;bar.textContent=`${lbl(me.no)}　今：${where(round)}　次：${nx?where(nx):'−'}`;
   }else bar.hidden=true;
   $('#meHint').hidden=editor()||!!me;
   renderTable();renderSetup();
@@ -603,15 +641,15 @@ function render(){
 }
 function renderTable(){
   const st=S.state,from=S.showPast?0:Math.max(0,st.cur-1),shown=st.rounds.slice(from);
-  const cols=[...new Set(shown.flatMap(r=>r.nos))].sort((a,b)=>a-b),multi=cols.length>=3;
+  const cols=[...new Set(shown.flatMap(r=>r.nos))].sort((a,b)=>a-b),multi=cols.length>=(PM()?3:2);
   const mark=c=>String.fromCharCode(0x2460+c-1);
   const num=id=>id===S.me?`<span class="n mine">${esc(P(id).no)}</span>`:esc(P(id).no);
-  const pair=m=>`${num(m[0][0])}・${num(m[0][1])}<i>対</i>${num(m[1][0])}・${num(m[1][1])}`;
-  let h='<table><thead><tr><th>試合</th>'+(multi?`<th>コート ${cols.map(mark).join('')}</th>`:cols.map(c=>`<th>コート${c}</th>`).join(''))+'</tr></thead><tbody>';
+  const pair=m=>`${m[0].map(num).join('・')}<i>対</i>${m[1].map(num).join('・')}`;
+  let h='<table><thead><tr><th>試合</th>'+(multi?`<th>コート ${cols.length>4?`${mark(cols[0])}〜${mark(cols[cols.length-1])}`:cols.map(mark).join('')}</th>`:cols.map(c=>`<th>コート${c}</th>`).join(''))+'</tr></thead><tbody>';
   shown.forEach((r,k)=>{
     const i=from+k;
     h+=`<tr class="${i<st.cur?'past':i===st.cur?'cur':''}"><td>${i+1}</td>`;
-    if(multi)h+=`<td><div class="cells">${r.courts.map((m,x)=>`<span><small>${mark(r.nos[x])}</small>${pair(m)}</span>`).join('')}</div></td>`;
+    if(multi)h+=`<td><div class="cells${PM()?' wide':''}">${r.courts.map((m,x)=>`<span><small>${mark(r.nos[x])}</small>${pair(m)}</span>`).join('')}</div></td>`;
     else for(const c of cols){const m=r.courts[r.nos.indexOf(c)];h+=m?`<td>${pair(m)}</td>`:'<td></td>'}
     h+='</tr>';
   });
@@ -623,7 +661,7 @@ function renderTable(){
 function renderSetup(){
   const st=S.state;
   $('#addVal').textContent=S.addN;
-  $('#addBtn').textContent=`${S.addN}人追加`;
+  $('#addBtn').textContent=`${cnt(S.addN)}追加`;
   $('#addMinus').disabled=S.addN<=1;
   $('#addPlus').disabled=S.addN>=20;
   const cs=$('#courtSel');
@@ -632,15 +670,17 @@ function renderSetup(){
   const act=st.players.filter(p=>p.active),out=st.players.filter(p=>!p.active);
   [...S.leave].forEach(id=>{if(!act.some(p=>p.id===id))S.leave.delete(id)});
   $('#leaveGrid').innerHTML=act.map(p=>`<button type="button" data-leave="${esc(p.id)}" aria-pressed="${S.leave.has(p.id)}">${esc(p.no)}</button>`).join('');
-  $('#backGrid').innerHTML=out.map(p=>`<button type="button" data-back="${esc(p.id)}" aria-label="${esc(p.no)}番を戻す">${esc(p.no)}</button>`).join('');
+  $('#backGrid').innerHTML=out.map(p=>`<button type="button" data-back="${esc(p.id)}" aria-label="${esc(lbl(p.no))}を戻す">${esc(p.no)}</button>`).join('');
   $('#backBox').hidden=!out.length;
-  $('#leftCount').textContent=out.length?`（今${out.length}人抜けています）`:'';
+  $('#leftCount').textContent=out.length?`（今${cnt(out.length)}抜けています）`:'';
+  $('#leaveTitle').textContent=PM()?'抜けるペアを選ぶ':'抜ける人を選ぶ';
+  $('#backTitle').textContent=`抜けた${PM()?'ペア':'人'}（押すと次の試合から戻ります）`;
   const picked=act.filter(p=>S.leave.has(p.id)).map(p=>p.no),lb=$('#leaveBtn');
   lb.disabled=!picked.length;
-  lb.textContent=picked.length?`${picked.length}人が抜ける（${picked.join('・')}番）`:'番号を選んでください';
+  lb.textContent=picked.length?`${cnt(picked.length)}が抜ける（${lblList(picked)}）`:'番号を選んでください';
   const t=tally(st.rounds.slice(0,st.cur+1));
-  $('#countBox').innerHTML=st.players.map(p=>`<button type="button" class="${p.id===S.me?'mine':''}${p.active?'':' left'}" data-p="${esc(p.id)}" aria-label="${esc(p.no)}番 ${t.played[p.id]||0}回"><b>${esc(p.no)}</b><span>${t.played[p.id]||0}回</span></button>`).join('');
-  $('#tableNote').textContent=`今は${act.length}人です。追加した人は次の試合から入ります。`;
+  $('#countBox').innerHTML=st.players.map(p=>`<button type="button" class="${p.id===S.me?'mine':''}${p.active?'':' left'}" data-p="${esc(p.id)}" aria-label="${esc(lbl(p.no))} ${t.played[p.id]||0}回"><b>${esc(p.no)}</b><span>${t.played[p.id]||0}回</span></button>`).join('');
+  $('#tableNote').textContent=`今は${cnt(act.length)}です。追加した${PM()?'ペア':'人'}は次の試合から入ります。`;
 }
 function setTab(tab){
   S.tab=tab;
@@ -705,7 +745,7 @@ $('#app').addEventListener('click',e=>{
   if(editor()){openSheet(id);return}
   const off=S.me===id;
   setMe(off?null:id);
-  toast(off?'自分の番号の設定を外しました':`${P(id).no}番を自分の番号にしました`);
+  toast(off?'自分の番号の設定を外しました':`${lbl(P(id).no)}を自分の番号にしました`);
 });
 $('#addMinus').onclick=()=>{S.addN=Math.max(1,S.addN-1);renderSetup()};
 $('#addPlus').onclick=()=>{S.addN=Math.min(20,S.addN+1);renderSetup()};
@@ -714,7 +754,7 @@ $('#addBtn').onclick=async()=>{
   S.addN=1;renderSetup();
   if(editor()){
     await mutate(d=>{for(let i=0;i<n;i++){const no=Math.max(0,...d.players.map(p=>p.no))+1;d.players.push({id:'x'+randId(6),no,active:true,base:null})}});
-    toast(`${n}人追加しました。次の試合から入ります`);return;
+    toast(`${cnt(n)}追加しました。次の試合から入ります`);return;
   }
   try{
     const ids=[];
@@ -725,8 +765,8 @@ $('#addBtn').onclick=async()=>{
     }
     if(!ids.length)return;
     await pull(true);
-    if(ids.length===1){setMe(ids[0]);toast(`${P(ids[0]).no}番で参加しました`);setTab('now')}
-    else toast(`${ids.length}人追加しました。次の試合から入ります`);
+    if(ids.length===1){setMe(ids[0]);toast(`${lbl(P(ids[0]).no)}で参加しました`);setTab('now')}
+    else toast(`${cnt(ids.length)}追加しました。次の試合から入ります`);
   }catch{toast('通信できません')}
 };
 $('#courtSel').onchange=e=>{
@@ -743,7 +783,7 @@ function armed(btn,msg,run){
 function setMe(id){S.me=id;store.set('doubles.me.'+(S.room||'local'),id);render()}
 function openSheet(id){
   const p=P(id);S.sheet=id;
-  $('#sheetTitle').textContent=`${p.no}番`;
+  $('#sheetTitle').textContent=lbl(p.no);
   $('#sheetActive').textContent=p.active?'抜ける（次の試合から）':'戻す（次の試合から）';
   $('#sheetMe').textContent=S.me===id?'自分の番号の設定を外す':'この番号を自分にする';
   $('#scrim').hidden=false;
@@ -769,17 +809,17 @@ $('#leaveGrid').addEventListener('click',e=>{
   renderSetup();
 });
 $('#leaveBtn').onclick=()=>{
-  const ids=[...S.leave],nos=ids.map(id=>P(id).no).sort((a,b)=>a-b);
+  const ids=[...S.leave],nos=ids.map(id=>P(id).no).sort((a,b)=>a-b),who=lblList(nos);
   if(!ids.length)return;
   S.leave.clear();
   mutate(d=>{d.players.forEach(p=>{if(ids.includes(p.id))p.active=false});regen(d)});
-  toast(`${nos.join('・')}番は次の試合から外れます`);
+  toast(`${who}は次の試合から外れます`);
 };
 $('#backGrid').addEventListener('click',e=>{
   const b=e.target.closest('[data-back]');if(!b)return;
   const id=b.dataset.back,no=P(id).no;
   mutate(d=>{const p=d.players.find(x=>x.id===id);if(p&&!p.active){comeBack(d,p);regen(d)}});
-  toast(`${no}番は次の試合から戻ります`);
+  toast(`${lbl(no)}は次の試合から戻ります`);
 });
 $('#rebuildBtn').onclick=e=>armed(e.currentTarget,'もう一度押すと全員の組み合わせが変わります',()=>{mutate(d=>regen(d,d.cur));toast('組み直しました')});
 $('#copyView').onclick=async()=>{
@@ -799,20 +839,28 @@ $('#pastBtn').onclick=()=>{S.showPast=!S.showPast;renderTable()};
 $('#missingHome').onclick=()=>{location.hash='';route()};
 
 /* ---------- ホーム ---------- */
-let homeC=2,homeN=9;
+let homeC=2,homeMode='single',homeN=20;
+const HOME_DEF={single:20,pair:10},HOME_MIN={single:4,pair:2},HOME_MAX={single:100,pair:50};
 function renderHome(){
-  homeC=Math.min(6,Math.max(1,homeC));homeN=Math.min(60,Math.max(4,homeN));
+  const pm=homeMode==='pair',k=pm?2:4;
+  homeC=Math.min(10,Math.max(1,homeC));homeN=Math.min(HOME_MAX[homeMode],Math.max(HOME_MIN[homeMode],homeN));
+  $('#modeSingle').setAttribute('aria-pressed',!pm);$('#modePair').setAttribute('aria-pressed',pm);
+  $('#nLabel').textContent=pm?'ペア数':'人数';
+  $('#nMinus').setAttribute('aria-label',pm?'ペア数を減らす':'人数を減らす');
+  $('#nPlus').setAttribute('aria-label',pm?'ペア数を増やす':'人数を増やす');
   $('#cVal').textContent=homeC;$('#nVal').textContent=homeN;
-  $('#cMinus').disabled=homeC<=1;$('#cPlus').disabled=homeC>=6;$('#nMinus').disabled=homeN<=4;$('#nPlus').disabled=homeN>=60;
-  const used=Math.min(homeC,Math.floor(homeN/4));
+  $('#cMinus').disabled=homeC<=1;$('#cPlus').disabled=homeC>=10;$('#nMinus').disabled=homeN<=HOME_MIN[homeMode];$('#nPlus').disabled=homeN>=HOME_MAX[homeMode];
+  const used=Math.min(homeC,Math.floor(homeN/k));
   const half='<div><i class="dot"></i><i class="dot"></i></div>';
   $('#preview').innerHTML=`<div class="mini">${half}${half}</div>`.repeat(used);
-  $('#hint').textContent=`同時に${used*4}人が試合${used<homeC?`（${homeC}コートのうち${used}コートを使います）`:''}。あとから途中参加できます。`;
+  $('#hint').textContent=`同時に${pm?`${used*2}ペア`:`${used*4}人`}が試合${used<homeC?`（${homeC}コートのうち${used}コートを使います）`:''}。あとから途中参加できます。`;
 }
+function setHomeMode(m){if(m===homeMode)return;homeMode=m;homeN=HOME_DEF[m];renderHome()}
+$('#modeSingle').onclick=()=>setHomeMode('single');$('#modePair').onclick=()=>setHomeMode('pair');
 $('#cMinus').onclick=()=>{homeC--;renderHome()};$('#cPlus').onclick=()=>{homeC++;renderHome()};
 $('#nMinus').onclick=()=>{homeN--;renderHome()};$('#nPlus').onclick=()=>{homeN++;renderHome()};
 $('#createBtn').onclick=async()=>{
-  const st=newState(homeC,homeN),btn=$('#createBtn');
+  const st=newState(homeC,homeN,homeMode),btn=$('#createBtn');
   if(!S.sync){S.state=st;enterApp();return}
   btn.disabled=true;
   const room=randId(10),key=randId(14);

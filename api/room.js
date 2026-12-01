@@ -2,7 +2,7 @@
 const BASE = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 const TTL = 60 * 60 * 24 * 3; // 最後の更新から3日で自動削除
-const MAX_STATE = 96 * 1024;
+const MAX_STATE = 512 * 1024;
 const MAX_JOINS = 64;
 const ID_RE = /^[a-z0-9]{6,16}$/;
 const KEY_RE = /^[a-z0-9]{8,24}$/;
